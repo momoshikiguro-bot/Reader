@@ -1,0 +1,1102 @@
+<!DOCTYPE html>
+<html lang="id" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
+  <title>CBZ Flash Reader — Pembaca Komik Lokal</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Font Inter -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <!-- JSZip untuk membaca file .cbz / .zip langsung di memori browser -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'sans-serif'] },
+        }
+      }
+    }
+  </script>
+  <style>
+    body {
+      background-color: #09090b;
+      color: #f4f4f5;
+      font-family: 'Inter', sans-serif;
+      -webkit-tap-highlight-color: transparent;
+    }
+    /* Custom scrollbar yang rapi untuk tema gelap */
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: #18181b; }
+    ::-webkit-scrollbar-thumb { background: #3f3f46; border-radius: 9999px; }
+    ::-webkit-scrollbar-thumb:hover { background: #52525b; }
+    /* Mencegah seleksi teks saat tap cepat di reader */
+    .no-select { user-select: none; -webkit-user-select: none; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col bg-zinc-950 text-zinc-100">
+
+  <!-- Input tersembunyi untuk fallback webkitdirectory -->
+  <input id="folderInput" type="file" webkitdirectory directory multiple class="hidden" />
+
+  <!-- ==================== HEADER UTAMA (PERPUSTAKAAN) ==================== -->
+  <header id="libraryHeader" class="sticky top-0 z-30 bg-zinc-950/85 backdrop-blur-md border-b border-zinc-800/80">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
+      <!-- Logo & Judul -->
+      <div class="flex items-center gap-3 cursor-pointer" onclick="goHome()">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500 to-blue-600 flex items-center justify-center shadow-lg shadow-indigo-500/20">
+          <svg class="w-6 h-6 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+          </svg>
+        </div>
+        <div>
+          <h1 class="text-base sm:text-lg font-bold tracking-tight text-white leading-tight">CBZ Flash Reader</h1>
+          <p id="headerSub" class="text-xs text-zinc-400">Pembaca komik lokal tanpa impor</p>
+        </div>
+      </div>
+
+      <!-- Tombol Aksi & Pencarian -->
+      <div class="flex items-center gap-2 sm:gap-3 flex-1 sm:flex-none justify-end">
+        <div id="searchContainer" class="relative hidden flex-1 sm:w-64 md:w-72">
+          <svg class="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35M17 11a6 6 0 11-12 0 6 6 0 0112 0z" />
+          </svg>
+          <input id="searchInput" type="text" placeholder="Cari folder atau chapter..."
+            class="w-full pl-9 pr-3 py-2 text-sm bg-zinc-900 border border-zinc-800 rounded-xl text-zinc-100 placeholder-zinc-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/60 focus:border-indigo-500 transition" />
+        </div>
+        <button id="openFolderBtn" onclick="pickFolder()"
+          class="inline-flex items-center gap-2 px-4 py-2 text-sm font-semibold rounded-xl bg-indigo-600 hover:bg-indigo-500 active:scale-[0.98] text-white shadow-lg shadow-indigo-600/20 transition whitespace-nowrap">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z" />
+          </svg>
+          <span>Pilih Folder</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ==================== AREA UTAMA (PERPUSTAKAAN) ==================== -->
+  <main id="libraryView" class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 sm:py-8">
+
+    <!-- Status Kosong / Halaman Awal -->
+    <section id="emptyState" class="max-w-2xl mx-auto text-center py-10 sm:py-16">
+      <div class="w-20 h-20 mx-auto mb-6 rounded-3xl bg-zinc-900 border border-zinc-800 flex items-center justify-center shadow-xl">
+        <svg class="w-10 h-10 text-indigo-400" fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z" />
+        </svg>
+      </div>
+      <h2 class="text-2xl sm:text-3xl font-extrabold text-white tracking-tight mb-3">
+        Baca Koleksi Komik Langsung dari Flashdisk
+      </h2>
+      <p class="text-zinc-400 text-sm sm:text-base leading-relaxed mb-8 px-2">
+        Cukup pilih folder utama di flashdisk/OTG kamu. Semua subfolder dan file <code class="px-1.5 py-0.5 rounded bg-zinc-800 text-indigo-300">.cbz</code> akan langsung terbaca tanpa menyalin atau mengunggah file.
+      </p>
+
+      <div class="flex flex-col sm:flex-row items-center justify-center gap-3 mb-10">
+        <button onclick="pickFolder()"
+          class="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 px-6 py-3.5 text-base font-semibold rounded-2xl bg-indigo-600 hover:bg-indigo-500 active:scale-[0.98] text-white shadow-xl shadow-indigo-600/25 transition">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4" />
+          </svg>
+          Pilih Folder Utama / Flashdisk
+        </button>
+      </div>
+
+      <!-- Info Fitur Singkat -->
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-left">
+        <div class="p-4 rounded-2xl bg-zinc-900/70 border border-zinc-800/80">
+          <div class="text-indigo-400 font-semibold text-sm mb-1">100% Lokal & Cepat</div>
+          <p class="text-xs text-zinc-400 leading-relaxed">Tidak ada upload ke server. File diekstrak di memori browser saat kamu membuka chapter.</p>
+        </div>
+        <div class="p-4 rounded-2xl bg-zinc-900/70 border border-zinc-800/80">
+          <div class="text-indigo-400 font-semibold text-sm mb-1">Folder Bersarang</div>
+          <p class="text-xs text-zinc-400 leading-relaxed">Otomatis memindai struktur Folder → Subfolder → file .cbz dan mengurutkan secara alami.</p>
+        </div>
+        <div class="p-4 rounded-2xl bg-zinc-900/70 border border-zinc-800/80">
+          <div class="text-indigo-400 font-semibold text-sm mb-1">Hemat RAM</div>
+          <p class="text-xs text-zinc-400 leading-relaxed">Membersihkan cache gambar otomatis saat berpindah chapter. Riwayat tersimpan di browser.</p>
+        </div>
+      </div>
+
+      <!-- Riwayat Terakhir Dibaca (muncul di halaman awal jika ada) -->
+      <div id="homeHistorySection" class="hidden mt-10 text-left">
+        <div class="flex items-center justify-between mb-3">
+          <h3 class="text-sm font-semibold text-zinc-300 uppercase tracking-wider">Riwayat Terakhir Dibaca</h3>
+          <button onclick="clearHistory()" class="text-xs text-zinc-500 hover:text-red-400 transition">Hapus Riwayat</button>
+        </div>
+        <div id="homeHistoryList" class="space-y-2"></div>
+        <p class="text-xs text-zinc-500 mt-2">* Pilih kembali folder yang sama di flashdisk untuk melanjutkan membaca.</p>
+      </div>
+    </section>
+
+    <!-- Status Memindai Folder -->
+    <section id="scanningState" class="hidden max-w-md mx-auto text-center py-20">
+      <div class="w-12 h-12 mx-auto mb-4 border-4 border-indigo-500/30 border-t-indigo-500 rounded-full animate-spin"></div>
+      <h3 class="text-lg font-semibold text-white mb-1">Memindai Folder...</h3>
+      <p id="scanningText" class="text-sm text-zinc-400">Membaca struktur subfolder dan file .cbz</p>
+    </section>
+
+    <!-- Konten Perpustakaan Setelah Folder Dipilih -->
+    <section id="browserState" class="hidden space-y-6">
+      <!-- Breadcrumb & Info Ringkas -->
+      <div class="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-zinc-800/80">
+        <nav id="breadcrumb" class="flex items-center flex-wrap gap-1.5 text-sm"></nav>
+        <div id="folderStats" class="text-xs text-zinc-400 font-medium"></div>
+      </div>
+
+      <!-- Riwayat Ringkas di dalam perpustakaan -->
+      <div id="libHistoryBar" class="hidden">
+        <div class="flex items-center justify-between mb-2">
+          <span class="text-xs font-semibold uppercase tracking-wider text-zinc-400">Lanjutkan Membaca</span>
+        </div>
+        <div id="libHistoryCards" class="flex gap-3 overflow-x-auto pb-2"></div>
+      </div>
+
+      <!-- Hasil Pencarian (jika sedang mengetik di kolom cari) -->
+      <div id="searchResultsSection" class="hidden space-y-4">
+        <h3 class="text-sm font-semibold text-zinc-300">Hasil Pencarian</h3>
+        <div id="searchResultsGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"></div>
+      </div>
+
+      <!-- Daftar Subfolder (Seri Komik) -->
+      <div id="foldersSection" class="hidden space-y-3">
+        <h3 class="text-sm font-semibold text-zinc-300 uppercase tracking-wider">Folder / Seri</h3>
+        <div id="foldersGrid" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3.5"></div>
+      </div>
+
+      <!-- Daftar File CBZ (Chapter) di Folder Saat Ini -->
+      <div id="chaptersSection" class="hidden space-y-3">
+        <h3 class="text-sm font-semibold text-zinc-300 uppercase tracking-wider">Daftar Chapter (.cbz / .zip)</h3>
+        <div id="chaptersList" class="grid grid-cols-1 md:grid-cols-2 gap-2.5"></div>
+      </div>
+
+      <!-- Jika folder tidak memiliki .cbz sama sekali -->
+      <div id="noCbzState" class="hidden text-center py-16 bg-zinc-900/40 border border-zinc-800 rounded-2xl">
+        <p class="text-zinc-300 font-semibold mb-1">Tidak ada file .cbz ditemukan</p>
+        <p class="text-sm text-zinc-500">Pastikan folder yang dipilih berisi file komik berekstensi .cbz atau .zip.</p>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== TAMPILAN PEMBACA KOMIK (READER) ==================== -->
+  <div id="readerView" class="hidden fixed inset-0 z-50 bg-black flex flex-col">
+
+    <!-- Toolbar Atas Reader -->
+    <div id="readerTopBar" class="z-20 bg-zinc-950/90 backdrop-blur-md border-b border-zinc-800/80 px-3 sm:px-4 py-2.5 flex items-center justify-between gap-2 transition-opacity duration-200">
+      <div class="flex items-center gap-2 min-w-0">
+        <button onclick="closeReader()" class="p-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-200 transition shrink-0" title="Kembali ke Perpustakaan">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" />
+          </svg>
+        </button>
+        <div class="min-w-0">
+          <div id="readerChapterTitle" class="text-sm font-semibold text-white truncate">Chapter</div>
+          <div id="readerFolderTitle" class="text-xs text-zinc-400 truncate">Folder</div>
+        </div>
+      </div>
+
+      <!-- Pengaturan Mode Baca & Zoom -->
+      <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <select id="readModeSelect" onchange="changeReadMode(this.value)"
+          class="bg-zinc-900 border border-zinc-700 text-zinc-100 text-xs sm:text-sm rounded-xl px-2.5 py-1.5 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+          <option value="webtoon">Webtoon (Gulir)</option>
+          <option value="single">Satu Halaman</option>
+          <option value="double">Dua Halaman (Manga)</option>
+        </select>
+
+        <button onclick="toggleSettingsPanel()" class="p-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-zinc-200 transition" title="Pengaturan Tampilan">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Panel Pengaturan Zoom / Ukuran (Collapsible) -->
+    <div id="readerSettingsPanel" class="hidden z-20 bg-zinc-900/95 backdrop-blur-md border-b border-zinc-800 px-4 py-3 flex flex-wrap items-center justify-center gap-4 text-xs sm:text-sm">
+      <div class="flex items-center gap-2">
+        <span class="text-zinc-400">Ukuran:</span>
+        <button onclick="setFitMode('width')" id="fitWidthBtn" class="px-3 py-1 rounded-lg bg-indigo-600 text-white font-medium transition">Fit Width</button>
+        <button onclick="setFitMode('height')" id="fitHeightBtn" class="px-3 py-1 rounded-lg bg-zinc-800 text-zinc-300 hover:bg-zinc-700 font-medium transition">Fit Height</button>
+      </div>
+      <div class="flex items-center gap-2 min-w-[180px]">
+        <span class="text-zinc-400">Lebar:</span>
+        <input id="zoomSlider" type="range" min="30" max="100" value="100" oninput="setZoomWidth(this.value)" class="w-28 accent-indigo-500" />
+        <span id="zoomLabel" class="text-zinc-200 w-10 text-right font-mono">100%</span>
+      </div>
+    </div>
+
+    <!-- Area Tampil Gambar -->
+    <div id="readerScrollArea" class="flex-1 overflow-y-auto overflow-x-hidden relative no-select bg-black flex flex-col items-center">
+      <!-- Loading Ekstraksi CBZ -->
+      <div id="readerLoading" class="hidden absolute inset-0 flex flex-col items-center justify-center bg-black/90 z-10 p-6 text-center">
+        <div class="w-10 h-10 mb-3 border-4 border-indigo-500/30 border-t-indigo-500 rounded-full animate-spin"></div>
+        <div id="readerLoadingText" class="text-sm font-medium text-zinc-200">Mengekstrak halaman komik...</div>
+      </div>
+
+      <!-- Error State di Reader -->
+      <div id="readerError" class="hidden max-w-md mx-auto my-auto p-6 text-center">
+        <div class="w-14 h-14 mx-auto mb-3 rounded-2xl bg-red-500/10 border border-red-500/30 flex items-center justify-center text-red-400">
+          <svg class="w-7 h-7" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
+          </svg>
+        </div>
+        <h4 class="text-base font-semibold text-white mb-1">Gagal Membuka Chapter</h4>
+        <p id="readerErrorText" class="text-sm text-zinc-400 mb-4"></p>
+        <button onclick="closeReader()" class="px-4 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-sm font-medium text-white">Kembali</button>
+      </div>
+
+      <!-- Wadah Gambar Mode Webtoon -->
+      <div id="webtoonContainer" class="hidden w-full flex flex-col items-center mx-auto"></div>
+
+      <!-- Wadah Gambar Mode Satu Halaman / Dua Halaman -->
+      <div id="pagedContainer" class="hidden w-full h-full flex items-center justify-center relative">
+        <!-- Area Klik Kiri / Kanan untuk navigasi cepat -->
+        <button onclick="prevPage()" aria-label="Halaman Sebelumnya"
+          class="absolute left-0 top-0 bottom-0 w-1/3 z-10 cursor-w-resize focus:outline-none"></button>
+        <button onclick="nextPage()" aria-label="Halaman Berikutnya"
+          class="absolute right-0 top-0 bottom-0 w-1/3 z-10 cursor-e-resize focus:outline-none"></button>
+
+        <div id="pagedImagesWrap" class="flex items-center justify-center gap-1 w-full h-full p-1"></div>
+      </div>
+    </div>
+
+    <!-- Toolbar Bawah Reader -->
+    <div id="readerBottomBar" class="z-20 bg-zinc-950/90 backdrop-blur-md border-t border-zinc-800/80 px-3 sm:px-4 py-2.5 flex items-center justify-between gap-2">
+      <!-- Chapter Sebelumnya -->
+      <button id="prevChapterBtn" onclick="openRelativeChapter(-1)"
+        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 disabled:opacity-40 disabled:pointer-events-none text-xs sm:text-sm font-medium text-zinc-200 transition">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M15 19l-7-7 7-7" />
+        </svg>
+        <span class="hidden sm:inline">Ch. Sebelumnya</span>
+      </button>
+
+      <!-- Navigasi Halaman / Slider -->
+      <div class="flex items-center gap-2 sm:gap-3 flex-1 max-w-md justify-center">
+        <button id="prevPageBtn" onclick="prevPage()" class="p-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-300 transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M11 19l-7-7 7-7" />
+          </svg>
+        </button>
+        <input id="pageSlider" type="range" min="1" max="1" value="1" oninput="jumpToPage(Number(this.value) - 1)" class="flex-1 accent-indigo-500" />
+        <span id="pageIndicator" class="text-xs sm:text-sm font-mono text-zinc-300 whitespace-nowrap min-w-[54px] text-center">1 / 1</span>
+        <button id="nextPageBtn" onclick="nextPage()" class="p-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 text-zinc-300 transition">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
+          </svg>
+        </button>
+      </div>
+
+      <!-- Chapter Berikutnya -->
+      <button id="nextChapterBtn" onclick="openRelativeChapter(1)"
+        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 disabled:opacity-40 disabled:pointer-events-none text-xs sm:text-sm font-medium text-zinc-200 transition">
+        <span class="hidden sm:inline">Ch. Berikutnya</span>
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
+        </svg>
+      </button>
+    </div>
+  </div>
+
+  <!-- Toast Notifikasi Ringan -->
+  <div id="toast" class="hidden fixed bottom-6 left-1/2 -translate-x-1/2 z-[60] px-4 py-2.5 rounded-xl bg-zinc-800 border border-zinc-700 text-sm text-white shadow-2xl"></div>
+
+  <script>
+    // =========================================================================
+    // KONSTANTA & STATE APLIKASI
+    // =========================================================================
+    const HISTORY_KEY = 'cbz_flash_reader_history_v1';
+    const SETTINGS_KEY = 'cbz_flash_reader_settings_v1';
+    const IMAGE_REGEX = /\.(jpe?g|png|webp|gif)$/i;
+    const CBZ_REGEX = /\.(cbz|zip)$/i;
+
+    const collator = new Intl.Collator('id', { numeric: true, sensitivity: 'base' });
+    const naturalSort = (a, b) => collator.compare(a, b);
+
+    // Struktur pohon folder: { name, path, folders: Map<name, node>, files: Array<fileEntry> }
+    let rootNode = null;
+    let currentPath = ''; // path relatif folder yang sedang dibuka
+    let allFilesFlat = []; // daftar semua file .cbz untuk pencarian cepat
+
+    // State Reader
+    let activeChapter = null;      // { name, folderPath, getFile: async () => File }
+    let activeFolderFiles = [];    // daftar file .cbz di folder yang sama (sorted)
+    let activeChapterIndex = -1;
+    let extractedUrls = [];        // object URLs aktif untuk dibersihkan dengan URL.revokeObjectURL
+    let currentPage = 0;
+    let settings = {
+      readMode: 'webtoon', // 'webtoon' | 'single' | 'double'
+      fitMode: 'width',    // 'width' | 'height'
+      zoomWidth: 100       // persen lebar
+    };
+
+    // Muat pengaturan dari localStorage
+    try {
+      const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY));
+      if (saved) settings = { ...settings, ...saved };
+    } catch (_) {}
+
+    // =========================================================================
+    // UTILITAS UI & NOTIFIKASI
+    // =========================================================================
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.add('hidden'), 2800);
+    }
+
+    function saveSettings() {
+      try {
+        localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+      } catch (_) {}
+    }
+
+    function formatSize(bytes) {
+      if (!bytes || bytes <= 0) return '';
+      if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(0) + ' KB';
+      return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+    }
+
+    // =========================================================================
+    // RIWAYAT BACA (LOCALSTORAGE)
+    // =========================================================================
+    function getHistory() {
+      try {
+        return JSON.parse(localStorage.getItem(HISTORY_KEY)) || [];
+      } catch (_) {
+        return [];
+      }
+    }
+
+    function saveHistoryEntry(folderPath, fileName, page, totalPages) {
+      const history = getHistory().filter(
+        item => !(item.folderPath === folderPath && item.fileName === fileName)
+      );
+      history.unshift({
+        folderPath,
+        fileName,
+        page,
+        totalPages,
+        updatedAt: Date.now()
+      });
+      // Simpan maksimal 25 riwayat terbaru
+      try {
+        localStorage.setItem(HISTORY_KEY, JSON.stringify(history.slice(0, 25)));
+      } catch (_) {}
+    }
+
+    function getLastPage(folderPath, fileName) {
+      const found = getHistory().find(
+        item => item.folderPath === folderPath && item.fileName === fileName
+      );
+      return found ? found.page : 0;
+    }
+
+    function clearHistory() {
+      localStorage.removeItem(HISTORY_KEY);
+      renderHomeHistory();
+      renderLibHistory();
+      showToast('Riwayat baca telah dihapus.');
+    }
+
+    function renderHomeHistory() {
+      const history = getHistory();
+      const section = document.getElementById('homeHistorySection');
+      const list = document.getElementById('homeHistoryList');
+      if (!history.length) {
+        section.classList.add('hidden');
+        return;
+      }
+      section.classList.remove('hidden');
+      list.innerHTML = history.slice(0, 5).map(item => `
+        <div class="flex items-center justify-between gap-3 p-3 rounded-xl bg-zinc-900/70 border border-zinc-800">
+          <div class="min-w-0">
+            <div class="text-sm font-medium text-zinc-200 truncate">${escapeHtml(item.fileName)}</div>
+            <div class="text-xs text-zinc-500 truncate">${escapeHtml(item.folderPath || 'Folder Utama')}</div>
+          </div>
+          <span class="text-xs font-mono text-indigo-400 shrink-0">Hal. ${item.page + 1}${item.totalPages ? ' / ' + item.totalPages : ''}</span>
+        </div>
+      `).join('');
+    }
+
+    function renderLibHistory() {
+      const bar = document.getElementById('libHistoryBar');
+      const container = document.getElementById('libHistoryCards');
+      if (!rootNode) {
+        bar.classList.add('hidden');
+        return;
+      }
+      // Hanya tampilkan riwayat yang cocok dengan file yang saat ini tersedia di folder
+      const history = getHistory();
+      const matched = [];
+      for (const h of history) {
+        const fileObj = allFilesFlat.find(f => f.folderPath === h.folderPath && f.name === h.fileName);
+        if (fileObj) matched.push({ h, fileObj });
+        if (matched.length >= 6) break;
+      }
+      if (!matched.length) {
+        bar.classList.add('hidden');
+        return;
+      }
+      bar.classList.remove('hidden');
+      container.innerHTML = '';
+      matched.forEach(({ h, fileObj }) => {
+        const card = document.createElement('button');
+        card.className = 'shrink-0 w-60 text-left p-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 hover:border-indigo-500/50 transition';
+        card.innerHTML = `
+          <div class="text-xs font-semibold text-indigo-400 truncate mb-0.5">${escapeHtml(h.folderPath || 'Folder Utama')}</div>
+          <div class="text-sm font-medium text-white truncate mb-1">${escapeHtml(h.fileName)}</div>
+          <div class="text-xs text-zinc-400 font-mono">Terakhir: Hal. ${h.page + 1}${h.totalPages ? ' / ' + h.totalPages : ''}</div>
+        `;
+        card.onclick = () => openChapterFromLibrary(fileObj);
+        container.appendChild(card);
+      });
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    // =========================================================================
+    // PEMILIHAN & PEMINDAIAN FOLDER REKURSIF (ZERO-IMPORT)
+    // =========================================================================
+    async function pickFolder() {
+      // Gunakan File System Access API jika browser mendukung (Chrome/Edge desktop/Android)
+      if (typeof window.showDirectoryPicker === 'function') {
+        try {
+          const dirHandle = await window.showDirectoryPicker({ mode: 'read' });
+          await scanWithDirectoryHandle(dirHandle);
+          return;
+        } catch (err) {
+          // Jika pengguna membatalkan dialog, hentikan tanpa pesan error
+          if (err && err.name === 'AbortError') return;
+          // Jika error lain (misalnya iframe/izin), fallback ke webkitdirectory
+          console.warn('showDirectoryPicker fallback ke webkitdirectory:', err);
+        }
+      }
+      // Fallback mulus menggunakan <input type="file" webkitdirectory>
+      document.getElementById('folderInput').value = '';
+      document.getElementById('folderInput').click();
+    }
+
+    document.getElementById('folderInput').addEventListener('change', async (e) => {
+      const files = Array.from(e.target.files || []);
+      if (!files.length) return;
+      await scanWithFileList(files);
+    });
+
+    function showScanning(text) {
+      document.getElementById('emptyState').classList.add('hidden');
+      document.getElementById('browserState').classList.add('hidden');
+      document.getElementById('scanningState').classList.remove('hidden');
+      document.getElementById('scanningText').textContent = text;
+    }
+
+    function createFolderNode(name, path) {
+      return { name, path, folders: new Map(), files: [], totalCbzCount: 0 };
+    }
+
+    function insertFileIntoTree(root, relParts, fileEntry) {
+      let node = root;
+      let currPath = '';
+      for (let i = 0; i < relParts.length - 1; i++) {
+        const seg = relParts[i];
+        currPath = currPath ? `${currPath}/${seg}` : seg;
+        if (!node.folders.has(seg)) {
+          node.folders.set(seg, createFolderNode(seg, currPath));
+        }
+        node = node.folders.get(seg);
+      }
+      fileEntry.folderPath = currPath;
+      node.files.push(fileEntry);
+      allFilesFlat.push(fileEntry);
+    }
+
+    function computeTreeCounts(node) {
+      let count = node.files.length;
+      for (const sub of node.folders.values()) {
+        count += computeTreeCounts(sub);
+      }
+      node.totalCbzCount = count;
+      node.files.sort((a, b) => naturalSort(a.name, b.name));
+      return count;
+    }
+
+    async function scanWithDirectoryHandle(dirHandle) {
+      showScanning(`Memindai "${dirHandle.name}"...`);
+      allFilesFlat = [];
+      const root = createFolderNode(dirHandle.name, '');
+
+      async function walk(handle, prefixParts) {
+        for await (const entry of handle.values()) {
+          if (entry.kind === 'directory') {
+            await walk(entry, [...prefixParts, entry.name]);
+          } else if (entry.kind === 'file' && CBZ_REGEX.test(entry.name)) {
+            const relParts = [...prefixParts, entry.name];
+            insertFileIntoTree(root, relParts, {
+              name: entry.name,
+              size: 0,
+              getFile: () => entry.getFile()
+            });
+          }
+        }
+      }
+
+      try {
+        await walk(dirHandle, []);
+        computeTreeCounts(root);
+        rootNode = root;
+        currentPath = '';
+        onScanComplete();
+      } catch (err) {
+        console.error(err);
+        showToast('Gagal membaca folder. Silakan coba lagi.');
+        document.getElementById('scanningState').classList.add('hidden');
+        document.getElementById('emptyState').classList.remove('hidden');
+      }
+    }
+
+    async function scanWithFileList(files) {
+      showScanning(`Menyaring ${files.length} file dari folder...`);
+      allFilesFlat = [];
+      // Ambil nama folder utama dari webkitRelativePath pertama
+      const firstRel = files[0].webkitRelativePath || '';
+      const rootName = firstRel.includes('/') ? firstRel.split('/')[0] : 'Folder Lokal';
+      const root = createFolderNode(rootName, '');
+
+      for (const file of files) {
+        if (!CBZ_REGEX.test(file.name)) continue;
+        const rel = file.webkitRelativePath || file.name;
+        const parts = rel.split('/');
+        // Buang segmen nama root di depan jika ada
+        const innerParts = parts.length > 1 ? parts.slice(1) : parts;
+        insertFileIntoTree(root, innerParts, {
+          name: file.name,
+          size: file.size,
+          getFile: async () => file
+        });
+      }
+
+      computeTreeCounts(root);
+      rootNode = root;
+      currentPath = '';
+      onScanComplete();
+    }
+
+    function onScanComplete() {
+      document.getElementById('scanningState').classList.add('hidden');
+      document.getElementById('browserState').classList.remove('hidden');
+      document.getElementById('searchContainer').classList.remove('hidden');
+      document.getElementById('searchInput').value = '';
+      document.getElementById('headerSub').textContent = `${rootNode.name} • ${rootNode.totalCbzCount} file komik`;
+      renderCurrentFolder();
+      renderLibHistory();
+      showToast(`Ditemukan ${rootNode.totalCbzCount} file .cbz / .zip`);
+    }
+
+    // =========================================================================
+    // NAVIGASI FOLDER & RENDER PERPUSTAKAAN
+    // =========================================================================
+    function getNodeByPath(path) {
+      if (!rootNode) return null;
+      if (!path) return rootNode;
+      const parts = path.split('/').filter(Boolean);
+      let node = rootNode;
+      for (const p of parts) {
+        if (!node.folders.has(p)) return rootNode;
+        node = node.folders.get(p);
+      }
+      return node;
+    }
+
+    function goHome() {
+      if (!rootNode) return;
+      currentPath = '';
+      document.getElementById('searchInput').value = '';
+      renderCurrentFolder();
+    }
+
+    function navigateTo(path) {
+      currentPath = path;
+      document.getElementById('searchInput').value = '';
+      renderCurrentFolder();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+
+    function renderBreadcrumb() {
+      const nav = document.getElementById('breadcrumb');
+      nav.innerHTML = '';
+
+      const addCrumb = (label, path, isLast) => {
+        const btn = document.createElement('button');
+        btn.className = isLast
+          ? 'font-semibold text-white cursor-default'
+          : 'text-zinc-400 hover:text-indigo-400 transition';
+        btn.textContent = label;
+        if (!isLast) btn.onclick = () => navigateTo(path);
+        nav.appendChild(btn);
+      };
+
+      const addSep = () => {
+        const sep = document.createElement('span');
+        sep.className = 'text-zinc-600';
+        sep.textContent = '/';
+        nav.appendChild(sep);
+      };
+
+      const parts = currentPath ? currentPath.split('/').filter(Boolean) : [];
+      addCrumb(rootNode.name, '', parts.length === 0);
+
+      let acc = '';
+      parts.forEach((p, idx) => {
+        addSep();
+        acc = acc ? `${acc}/${p}` : p;
+        addCrumb(p, acc, idx === parts.length - 1);
+      });
+    }
+
+    function renderCurrentFolder() {
+      const node = getNodeByPath(currentPath);
+      if (!node) return;
+
+      renderBreadcrumb();
+      document.getElementById('folderStats').textContent =
+        `${node.folders.size} subfolder • ${node.files.length} chapter langsung • ${node.totalCbzCount} total`;
+
+      const searchSec = document.getElementById('searchResultsSection');
+      const foldersSec = document.getElementById('foldersSection');
+      const chaptersSec = document.getElementById('chaptersSection');
+      const noCbz = document.getElementById('noCbzState');
+
+      searchSec.classList.add('hidden');
+
+      if (rootNode.totalCbzCount === 0) {
+        foldersSec.classList.add('hidden');
+        chaptersSec.classList.add('hidden');
+        noCbz.classList.remove('hidden');
+        return;
+      }
+      noCbz.classList.add('hidden');
+
+      // Render Subfolder (Urutkan secara natural)
+      const subFolders = Array.from(node.folders.values()).sort((a, b) => naturalSort(a.name, b.name));
+      const foldersGrid = document.getElementById('foldersGrid');
+      if (subFolders.length) {
+        foldersSec.classList.remove('hidden');
+        foldersGrid.innerHTML = '';
+        subFolders.forEach(sub => {
+          const card = document.createElement('button');
+          card.className = 'group text-left p-4 rounded-2xl bg-zinc-900/80 hover:bg-zinc-900 border border-zinc-800 hover:border-indigo-500/60 shadow-sm transition flex items-start gap-3.5';
+          card.innerHTML = `
+            <div class="w-11 h-11 rounded-xl bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400 group-hover:scale-105 transition shrink-0">
+              <svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v8a2 2 0 01-2 2H5a2 2 0 01-2-2V7z" />
+              </svg>
+            </div>
+            <div class="min-w-0 flex-1">
+              <div class="font-semibold text-sm text-zinc-100 group-hover:text-white line-clamp-2 leading-snug mb-1">${escapeHtml(sub.name)}</div>
+              <div class="text-xs text-zinc-400 font-medium">${sub.totalCbzCount} file komik</div>
+            </div>
+          `;
+          card.onclick = () => navigateTo(sub.path);
+          foldersGrid.appendChild(card);
+        });
+      } else {
+        foldersSec.classList.add('hidden');
+      }
+
+      // Render Daftar File CBZ di folder ini
+      const chaptersList = document.getElementById('chaptersList');
+      if (node.files.length) {
+        chaptersSec.classList.remove('hidden');
+        chaptersList.innerHTML = '';
+        node.files.forEach(fileObj => {
+          const lastPage = getLastPage(fileObj.folderPath, fileObj.name);
+          const row = document.createElement('button');
+          row.className = 'w-full text-left p-3.5 rounded-xl bg-zinc-900/70 hover:bg-zinc-800/90 border border-zinc-800 hover:border-indigo-500/50 transition flex items-center justify-between gap-3';
+          row.innerHTML = `
+            <div class="flex items-center gap-3 min-w-0">
+              <div class="w-9 h-9 rounded-lg bg-zinc-800 flex items-center justify-center text-indigo-400 shrink-0">
+                <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+                </svg>
+              </div>
+              <div class="min-w-0">
+                <div class="text-sm font-medium text-zinc-100 truncate">${escapeHtml(fileObj.name)}</div>
+                <div class="text-xs text-zinc-500 flex items-center gap-2">
+                  ${fileObj.size ? `<span>${formatSize(fileObj.size)}</span>` : ''}
+                  ${lastPage > 0 ? `<span class="text-indigo-400 font-medium">Lanjut Hal. ${lastPage + 1}</span>` : ''}
+                </div>
+              </div>
+            </div>
+            <svg class="w-4 h-4 text-zinc-500 shrink-0" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
+            </svg>
+          `;
+          row.onclick = () => openChapterFromLibrary(fileObj);
+          chaptersList.appendChild(row);
+        });
+      } else {
+        chaptersSec.classList.add('hidden');
+      }
+    }
+
+    // Pencarian cepat folder / file
+    document.getElementById('searchInput').addEventListener('input', (e) => {
+      const q = e.target.value.trim().toLowerCase();
+      if (!q) {
+        renderCurrentFolder();
+        return;
+      }
+      document.getElementById('foldersSection').classList.add('hidden');
+      document.getElementById('chaptersSection').classList.add('hidden');
+      document.getElementById('noCbzState').classList.add('hidden');
+
+      const searchSec = document.getElementById('searchResultsSection');
+      const grid = document.getElementById('searchResultsGrid');
+      searchSec.classList.remove('hidden');
+
+      const matched = allFilesFlat
+        .filter(f => f.name.toLowerCase().includes(q) || f.folderPath.toLowerCase().includes(q))
+        .sort((a, b) => naturalSort(a.folderPath + '/' + a.name, b.folderPath + '/' + b.name));
+
+      if (!matched.length) {
+        grid.innerHTML = `<p class="text-sm text-zinc-500 col-span-full py-6">Tidak ada hasil untuk "${escapeHtml(q)}".</p>`;
+        return;
+      }
+
+      grid.innerHTML = '';
+      matched.slice(0, 60).forEach(fileObj => {
+        const card = document.createElement('button');
+        card.className = 'text-left p-3.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 hover:border-indigo-500/50 transition';
+        card.innerHTML = `
+          <div class="text-xs text-indigo-400 font-medium truncate mb-0.5">${escapeHtml(fileObj.folderPath || rootNode.name)}</div>
+          <div class="text-sm font-medium text-white truncate">${escapeHtml(fileObj.name)}</div>
+        `;
+        card.onclick = () => openChapterFromLibrary(fileObj);
+        grid.appendChild(card);
+      });
+    });
+
+    // =========================================================================
+    // PEMBACA KOMIK (.CBZ / .ZIP) DENGAN JSZIP
+    // =========================================================================
+    function revokeAllUrls() {
+      for (const url of extractedUrls) {
+        URL.revokeObjectURL(url);
+      }
+      extractedUrls = [];
+    }
+
+    async function openChapterFromLibrary(fileObj) {
+      const folderNode = getNodeByPath(fileObj.folderPath);
+      activeFolderFiles = folderNode ? folderNode.files : [fileObj];
+      activeChapterIndex = activeFolderFiles.findIndex(f => f.name === fileObj.name && f.folderPath === fileObj.folderPath);
+      await openChapter(fileObj);
+    }
+
+    async function openRelativeChapter(delta) {
+      const nextIdx = activeChapterIndex + delta;
+      if (nextIdx < 0 || nextIdx >= activeFolderFiles.length) return;
+      activeChapterIndex = nextIdx;
+      await openChapter(activeFolderFiles[nextIdx]);
+    }
+
+    async function openChapter(fileObj) {
+      // Bersihkan memori gambar chapter sebelumnya
+      revokeAllUrls();
+      activeChapter = fileObj;
+
+      // Tampilkan tampilan reader
+      document.getElementById('readerView').classList.remove('hidden');
+      document.body.classList.add('overflow-hidden');
+
+      document.getElementById('readerChapterTitle').textContent = fileObj.name;
+      document.getElementById('readerFolderTitle').textContent = fileObj.folderPath || (rootNode ? rootNode.name : 'Folder Utama');
+      document.getElementById('readModeSelect').value = settings.readMode;
+      updateZoomUI();
+
+      // Status tombol prev/next chapter
+      document.getElementById('prevChapterBtn').disabled = activeChapterIndex <= 0;
+      document.getElementById('nextChapterBtn').disabled = activeChapterIndex >= activeFolderFiles.length - 1;
+
+      // Reset tampilan
+      document.getElementById('readerError').classList.add('hidden');
+      document.getElementById('webtoonContainer').innerHTML = '';
+      document.getElementById('pagedImagesWrap').innerHTML = '';
+      document.getElementById('readerLoading').classList.remove('hidden');
+      document.getElementById('readerLoadingText').textContent = `Membuka ${fileObj.name}...`;
+
+      try {
+        const file = await fileObj.getFile();
+        const zip = await JSZip.loadAsync(file);
+
+        // Saring hanya file gambar yang didukung
+        const imageEntries = [];
+        zip.forEach((relativePath, zipEntry) => {
+          if (!zipEntry.dir && IMAGE_REGEX.test(relativePath) && !relativePath.includes('__MACOSX')) {
+            imageEntries.push(zipEntry);
+          }
+        });
+
+        // Urutkan gambar secara natural sort berdasarkan nama file
+        imageEntries.sort((a, b) => naturalSort(a.name, b.name));
+
+        if (!imageEntries.length) {
+          throw new Error('File .cbz ini tidak mengandung gambar yang didukung (.jpg, .jpeg, .png, .webp, .gif).');
+        }
+
+        document.getElementById('readerLoadingText').textContent = `Mengekstrak ${imageEntries.length} halaman...`;
+
+        // Ekstrak seluruh halaman ke Object URL di memori browser
+        const urls = [];
+        for (const entry of imageEntries) {
+          const blob = await entry.async('blob');
+          const url = URL.createObjectURL(blob);
+          urls.push(url);
+        }
+        extractedUrls = urls;
+
+        // Pulihkan posisi halaman terakhir dari riwayat
+        const savedPage = getLastPage(fileObj.folderPath, fileObj.name);
+        currentPage = Math.min(Math.max(0, savedPage), extractedUrls.length - 1);
+
+        document.getElementById('readerLoading').classList.add('hidden');
+        renderReaderPages();
+        saveHistoryEntry(fileObj.folderPath, fileObj.name, currentPage, extractedUrls.length);
+      } catch (err) {
+        console.error('Gagal membaca CBZ:', err);
+        document.getElementById('readerLoading').classList.add('hidden');
+        document.getElementById('readerError').classList.remove('hidden');
+        document.getElementById('readerErrorText').textContent = err.message || 'File rusak atau format tidak didukung.';
+      }
+    }
+
+    function closeReader() {
+      revokeAllUrls();
+      activeChapter = null;
+      document.getElementById('readerView').classList.add('hidden');
+      document.body.classList.remove('overflow-hidden');
+      renderCurrentFolder();
+      renderLibHistory();
+    }
+
+    function changeReadMode(mode) {
+      settings.readMode = mode;
+      saveSettings();
+      renderReaderPages();
+    }
+
+    function toggleSettingsPanel() {
+      document.getElementById('readerSettingsPanel').classList.toggle('hidden');
+    }
+
+    function setFitMode(mode) {
+      settings.fitMode = mode;
+      saveSettings();
+      updateZoomUI();
+      renderReaderPages();
+    }
+
+    function setZoomWidth(val) {
+      settings.zoomWidth = Number(val);
+      settings.fitMode = 'width';
+      saveSettings();
+      updateZoomUI();
+      applyImageSizing();
+    }
+
+    function updateZoomUI() {
+      document.getElementById('zoomSlider').value = settings.zoomWidth;
+      document.getElementById('zoomLabel').textContent = settings.zoomWidth + '%';
+      const wBtn = document.getElementById('fitWidthBtn');
+      const hBtn = document.getElementById('fitHeightBtn');
+      if (settings.fitMode === 'width') {
+        wBtn.className = 'px-3 py-1 rounded-lg bg-indigo-600 text-white font-medium transition';
+        hBtn.className = 'px-3 py-1 rounded-lg bg-zinc-800 text-zinc-300 hover:bg-zinc-700 font-medium transition';
+      } else {
+        hBtn.className = 'px-3 py-1 rounded-lg bg-indigo-600 text-white font-medium transition';
+        wBtn.className = 'px-3 py-1 rounded-lg bg-zinc-800 text-zinc-300 hover:bg-zinc-700 font-medium transition';
+      }
+    }
+
+    function applyImageSizing() {
+      const imgs = document.querySelectorAll('#readerScrollArea img.comic-page');
+      imgs.forEach(img => {
+        if (settings.fitMode === 'height') {
+          img.style.width = 'auto';
+          img.style.height = 'calc(100vh - 115px)';
+          img.style.maxWidth = '100%';
+          img.style.objectFit = 'contain';
+        } else {
+          img.style.height = 'auto';
+          img.style.maxHeight = 'none';
+          img.style.width = settings.readMode === 'double'
+            ? (settings.zoomWidth / 2) + '%'
+            : settings.zoomWidth + '%';
+          img.style.maxWidth = settings.readMode === 'double' ? '49.5%' : '100%';
+        }
+      });
+    }
+
+    function updatePageControls() {
+      const total = extractedUrls.length || 1;
+      const slider = document.getElementById('pageSlider');
+      slider.max = total;
+      slider.value = currentPage + 1;
+      document.getElementById('pageIndicator').textContent = `${currentPage + 1} / ${total}`;
+      if (activeChapter && extractedUrls.length) {
+        saveHistoryEntry(activeChapter.folderPath, activeChapter.name, currentPage, extractedUrls.length);
+      }
+    }
+
+    function renderReaderPages() {
+      if (!extractedUrls.length) return;
+      const webtoon = document.getElementById('webtoonContainer');
+      const paged = document.getElementById('pagedContainer');
+      const scrollArea = document.getElementById('readerScrollArea');
+
+      if (settings.readMode === 'webtoon') {
+        paged.classList.add('hidden');
+        webtoon.classList.remove('hidden');
+        scrollArea.classList.remove('overflow-hidden');
+        scrollArea.classList.add('overflow-y-auto');
+
+        webtoon.innerHTML = '';
+        extractedUrls.forEach((url, idx) => {
+          const img = document.createElement('img');
+          img.src = url;
+          img.alt = `Halaman ${idx + 1}`;
+          img.loading = 'lazy';
+          img.dataset.page = idx;
+          img.className = 'comic-page block mx-auto';
+          webtoon.appendChild(img);
+        });
+        applyImageSizing();
+        updatePageControls();
+
+        // Gulir ke halaman terakhir yang tersimpan
+        setTimeout(() => {
+          const target = webtoon.querySelector(`img[data-page="${currentPage}"]`);
+          if (target) target.scrollIntoView({ behavior: 'auto' });
+        }, 60);
+      } else {
+        webtoon.classList.add('hidden');
+        paged.classList.remove('hidden');
+        renderPagedImages();
+      }
+    }
+
+    function renderPagedImages() {
+      const wrap = document.getElementById('pagedImagesWrap');
+      wrap.innerHTML = '';
+      const isDouble = settings.readMode === 'double';
+
+      const indices = [currentPage];
+      if (isDouble && currentPage + 1 < extractedUrls.length) {
+        indices.push(currentPage + 1);
+      }
+
+      indices.forEach(idx => {
+        const img = document.createElement('img');
+        img.src = extractedUrls[idx];
+        img.alt = `Halaman ${idx + 1}`;
+        img.className = 'comic-page block';
+        wrap.appendChild(img);
+      });
+
+      document.getElementById('readerScrollArea').scrollTop = 0;
+      applyImageSizing();
+      updatePageControls();
+    }
+
+    function jumpToPage(pageIdx) {
+      if (!extractedUrls.length) return;
+      currentPage = Math.min(Math.max(0, pageIdx), extractedUrls.length - 1);
+      if (settings.readMode === 'webtoon') {
+        const target = document.querySelector(`#webtoonContainer img[data-page="${currentPage}"]`);
+        if (target) target.scrollIntoView({ behavior: 'smooth' });
+        updatePageControls();
+      } else {
+        renderPagedImages();
+      }
+    }
+
+    function nextPage() {
+      if (!extractedUrls.length) return;
+      const step = settings.readMode === 'double' ? 2 : 1;
+      if (currentPage + step < extractedUrls.length) {
+        jumpToPage(currentPage + step);
+      } else if (activeChapterIndex < activeFolderFiles.length - 1) {
+        showToast('Berpindah ke chapter berikutnya...');
+        openRelativeChapter(1);
+      }
+    }
+
+    function prevPage() {
+      if (!extractedUrls.length) return;
+      const step = settings.readMode === 'double' ? 2 : 1;
+      if (currentPage - step >= 0) {
+        jumpToPage(currentPage - step);
+      } else if (currentPage > 0) {
+        jumpToPage(0);
+      }
+    }
+
+    // Pantau posisi scroll pada mode Webtoon agar nomor halaman ikut berubah
+    let scrollTick = false;
+    document.getElementById('readerScrollArea').addEventListener('scroll', () => {
+      if (settings.readMode !== 'webtoon' || !extractedUrls.length || scrollTick) return;
+      scrollTick = true;
+      requestAnimationFrame(() => {
+        const containerRect = document.getElementById('readerScrollArea').getBoundingClientRect();
+        const imgs = document.querySelectorAll('#webtoonContainer img');
+        for (const img of imgs) {
+          const rect = img.getBoundingClientRect();
+          if (rect.bottom > containerRect.top + 80) {
+            const p = Number(img.dataset.page);
+            if (!Number.isNaN(p) && p !== currentPage) {
+              currentPage = p;
+              updatePageControls();
+            }
+            break;
+          }
+        }
+        scrollTick = false;
+      });
+    });
+
+    // Navigasi keyboard di dalam Reader
+    document.addEventListener('keydown', (e) => {
+      if (document.getElementById('readerView').classList.contains('hidden')) return;
+      if (e.key === 'ArrowRight' || e.key === ' ') {
+        e.preventDefault();
+        nextPage();
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        prevPage();
+      } else if (e.key === 'Escape') {
+        closeReader();
+      }
+    });
+
+    // Bersihkan URL saat tab ditutup
+    window.addEventListener('beforeunload', revokeAllUrls);
+
+    // Inisialisasi awal
+    renderHomeHistory();
+  </script>
+</body>
+</html>
